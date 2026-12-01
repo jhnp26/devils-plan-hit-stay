@@ -1,0 +1,44 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>히트 스테이</title><link rel="stylesheet" href="common.css">
+<style>.hand{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0}.pc{width:48px;height:66px;border-radius:8px;background:#f4ede4;color:#1a1412;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.target{font-size:56px;font-weight:800;text-align:center;color:var(--acc)}</style></head><body><main id="app"></main>
+<script>
+/* 히트 스테이: 주사위로 정한 목표 수를 넘지 않게 카드를 더 받거나(히트) 멈춘다(스테이). 목표에 가장 가까운 사람이 판을 가져간다 */
+const DECK=()=>shuffle([...Array(4)].flatMap(()=>[1,2,3,4,5,6,7,8,9,10]));
+const sum=p=>p.cards.reduce((a,b)=>a+b,0);
+const GAME={key:'dp-hit-stay',title:'히트 <b>스테이</b>',sub:'데블스 플랜 시즌 3 메인 매치 팬메이드 · 2~8명',
+  defaults:{rounds:8,chips:20},setup:[['rounds','라운드',1,30],['chips','시작 칩',4,100]],
+  rules:['매 라운드 주사위 2개를 굴려 <b>목표 수 = 10 + 두 눈의 합</b>(12~22)을 정하고, 모두 판돈으로 칩 2개를 냅니다.','각자 1~10 카드 2장을 몰래 받습니다.',
+    '자기 차례에 카드를 한 장 더 받거나(히트) 멈춥니다(스테이). 합이 목표 수를 넘으면 버스트.','모두 끝나면 동시 공개. 버스트하지 않은 사람 중 목표 수에 가장 가까운 사람이 판을 가져갑니다. 동점이면 나눠 갖고, 모두 버스트면 판이 다음 라운드로 넘어가요.',
+    '칩이 2개 미만이면 쉽니다. 마지막 라운드 뒤 칩이 가장 많은 사람이 우승.'],
+  start(){S.players.forEach(p=>p.chips=S.cfg.chips);S.round=1;S.carry=0;this.newRound()},
+  newRound(){const d=[1+(Math.random()*6|0),1+(Math.random()*6|0)];S.dice=d;S.target=10+d[0]+d[1];S.deck=DECK();
+    S.players.forEach(p=>{p.inn=p.chips>=2;if(p.inn)p.chips-=2;p.cards=p.inn?[S.deck.pop(),S.deck.pop()]:[]});
+    S.pot=S.players.filter(p=>p.inn).length*2+(S.carry||0);S.carry=0;S.turn=-1;this.nextTurn()},
+  nextTurn(){do S.turn++;while(S.turn<S.players.length&&!S.players[S.turn].inn);go(S.turn<S.players.length?'pass':'wait')},
+  result(){const gain=S.players.map(()=>0),ok=S.players.map((p,i)=>i).filter(i=>S.players[i].inn&&sum(S.players[i])<=S.target);
+    if(!ok.length)return{gain,carry:S.pot,w:[]};const m=Math.max(...ok.map(i=>sum(S.players[i]))),w=ok.filter(i=>sum(S.players[i])===m),e=Math.floor(S.pot/w.length);
+    w.forEach(i=>gain[i]=e);gain[w[0]]+=S.pot-e*w.length;return{gain,carry:0,w}},
+  hand:p=>`<div class="hand">${p.cards.map(c=>`<span class="pc">${c}</span>`).join('')}</div>`,
+  view(){const c=S.cfg,L=`${S.round} / ${c.rounds} 라운드 · 목표 ${S.target} (🎲${S.dice.join('+')}) · 판돈 ${S.pot}`,p=S.players[S.turn];
+    if(S.screen==='pass')return passView(S.turn,L,'내 카드 보기','pick')+this.board();
+    if(S.screen==='pick'){const s=sum(p),bust=s>S.target;return `<div class="card"><p class="mute">${L}</p><div class="target">${S.target}</div><h2>${nm(S.turn)}의 카드</h2>
+      ${this.hand(p)}<p class="c">합계 <b>${s}</b>${bust?' — <b>버스트</b>':''}</p>
+      <div class="grid" style="grid-template-columns:1fr 1fr"><button data-act="hit" ${s>=S.target?'disabled':''}>히트 (한 장 더)</button><button data-act="stay">${bust?'확인하고 화면 가리기':'스테이하고 화면 가리기'}</button></div></div>`}
+    if(S.screen==='wait')return `<div class="card c"><p class="mute">${L}</p><h2>모두 끝났어요</h2><button class="wide" data-act="show">동시 공개</button></div>`;
+    if(S.screen==='res'){const r=this.result();return `<div class="card"><p class="mute">${S.round} 라운드 결과 · 목표 ${S.target} · 판돈 ${S.pot}</p>
+      <div class="big">${r.w.length?r.w.map(nm).join(', ')+' +'+r.gain[r.w[0]]:'모두 버스트 · 판 이월'}</div>
+      <ul class="res">${S.players.map((q,i)=>q.inn?`<li class="${r.w.includes(i)?'win':sum(q)>S.target?'dup':''}"><span>${nm(i)} <span class="mute">${q.cards.join(' + ')}</span></span><b>${sum(q)}${sum(q)>S.target?' 버스트':''}</b></li>`:`<li class="dup"><span>${nm(i)}</span><b>쉼</b></li>`).join('')}</ul>
+      <button class="wide" data-act="next">${S.round>=c.rounds?'최종 결과':'다음 라운드'}</button></div>`+this.board()}
+    if(S.screen==='end'){const hi=Math.max(...S.players.map(p=>p.chips));return `<div class="card c"><p class="mute">최종 결과</p><div class="big">🏆 ${S.players.map((p,i)=>i).filter(i=>S.players[i].chips===hi).map(nm).join(', ')}</div><button class="wide" data-act="again">같은 멤버로 다시</button></div>`+this.board()}
+  },
+  board(){return scoreboard('칩',p=>p.chips,p=>`${p.chips}개`)},
+  act(a){const p=S.players[S.turn];
+    if(a==='pick')return go('pick');
+    if(a==='hit'){if(!S.deck.length)S.deck=DECK();p.cards.push(S.deck.pop());return go()}
+    if(a==='stay')return this.nextTurn();
+    if(a==='show')return go('res');
+    if(a==='next'){const r=this.result();S.players.forEach((q,i)=>q.chips+=r.gain[i]);S.carry=r.carry;if(S.round>=S.cfg.rounds)return go('end');S.round++;return this.newRound()}
+    if(a==='again')return this.start();
+  }};
+</script><script src="base.js"></script></body></html>
